@@ -2,8 +2,11 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Instalando dependências (FastAPI + Uvicorn + Jinja2 para o HTML)
-RUN pip install fastapi uvicorn jinja2
+# Copia o requirements.txt primeiro para aproveitar o cache do Docker
+COPY requirements.txt .
+
+# Instala as dependências listadas no arquivo
+RUN pip install --no-cache-dir -r requirements.txt
 
 # O PULO DO GATO: Copia TUDO da pasta atual (.) para dentro do container
 COPY . /app
