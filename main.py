@@ -2,6 +2,9 @@ from fastapi import FastAPI, Request
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse
+import httpx
+import time
+import asyncio
 
 app = FastAPI()
 
@@ -10,8 +13,48 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 templates = Jinja2Templates(directory="templates")
 
+# Cache Simples para não estourar o limite da API do GitHub
+GITHUB_CACHE = {"data": [], "last_updated": 0}
+CACHE_DURATION = 3600  # 1 hora
+
+async def get_github_projects():
+    """Busca repositórios do GitHub com cache."""
+    global GITHUB_CACHE
+    
+    if time.time() - GITHUB_CACHE["last_updated"] < CACHE_DURATION and GITHUB_CACHE["data"]:
+        return GITHUB_CACHE["data"]
+    
+    url = "https://api.github.com/users/ClaudioPaulo71/repos?sort=updated&type=public"
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(url, timeout=5.0)
+            if resp.status_code == 200:
+                repos = resp.json()
+                # Filtra apenas o que não é fork (opcional) e simplifica os dados
+                projects = []
+                for repo in repos:
+                    if not repo.get("fork", False):  # Mostra apenas projetos originais
+                        projects.append({
+                            "name": repo["name"],
+                            "description": repo["description"] or "No description provided.",
+                            "language": repo["language"] or "Code",
+                            "stars": repo["stargazers_count"],
+                            "url": repo["html_url"]
+                        })
+                # Pega apenas os 6 primeiros
+                GITHUB_CACHE["data"] = projects[:6]
+                GITHUB_CACHE["last_updated"] = time.time()
+                return GITHUB_CACHE["data"]
+    except Exception as e:
+        print(f"Erro ao buscar GitHub: {e}")
+        return GITHUB_CACHE["data"] # Retorna cache antigo se der erro
+    
+    return []
+
 @app.get("/{lang}", response_class=HTMLResponse)
 async def read_root(request: Request, lang: str):
+    projects = await get_github_projects()
+
     # Conteúdo simplificado para teste (podemos expandir depois)
     content = {
         "en": {
@@ -86,7 +129,7 @@ async def read_root(request: Request, lang: str):
         }
     }
     data = content.get(lang, content["en"])
-    return templates.TemplateResponse("index.html", {"request": request, "data": data, "lang": lang})
+    return templates.TemplateResponse("index.html", {"request": request, "data": data, "lang": lang, "projects": projects})
 
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request):
