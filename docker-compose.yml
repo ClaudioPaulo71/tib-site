@@ -1,0 +1,7 @@
+services:
+  tib-web:
+    build: .
+    container_name: tib-site
+    ports:
+      - "8000:80"
+    restart: always
